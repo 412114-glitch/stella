@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>不規則面積計算系統</title>
+    <style>
+        :root {
+            --primary-color: #2c3e50;
+            --accent-color: #3498db;
+            --bg-color: #f5f6fa;
+        }
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: var(--bg-color);
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+        /* 導覽列與右上角記事本 */
+        header {
+            background-color: var(--primary-color);
+            color: white;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .nav-right {
+            position: relative;
+        }
+        .notepad-btn {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 8px 15px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .notepad-dropdown {
+            display: none;
+            position: absolute;
+            right: 0;
+            top: 35px;
+            background: white;
+            color: #333;
+            border: 1px solid #ccc;
+            width: 300px;
+            max-height: 400px;
+            overflow-y: auto;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            z-index: 100;
+            border-radius: 4px;
+            padding: 10px;
+        }
+        /* 主版面布局 */
+        .main-container {
+            display: flex;
+            flex: 1;
+            padding: 20px;
+            gap: 20px;
+            overflow: hidden;
+        }
+        .sidebar {
+            width: 250px;
+            background: white;
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .workspace {
+            flex: 1;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+            overflow: auto;
+            border: 2px dashed #ccc;
+        }
+        canvas {
+            max-width: 100%;
+            max-height: 100%;
+            cursor: crosshair;
+        }
+        .btn {
+            background: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            text-align: center;
+        }
+        .btn:hover { opacity: 0.9; }
+        .history-item {
+            border-bottom: 1px solid #eee;
+            padding: 8px 0;
+            font-size: 14px;
+        }
+        .gsheet-link {
+            display: block;
+            margin-top: 10px;
+            color: #27ae60;
+            text-decoration: none;
+            font-weight: bold;
+            font-size: 13px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h2>📐 不規則面積計算系統</h2>
+        <div class="nav-right">
+            <button class="notepad-btn" onclick="toggleNotepad()">📋 紀錄記事本</button>
+            <div class="notepad-dropdown" id="notepad">
+                <h4>歷史計算紀錄</h4>
+                <div id="history-list">暫無紀錄</div>
+                <a href="https://docs.google.com/spreadsheets/d/1I5YRnh2XOxPbVkAcou98CE47aMu3NW0VjsOqlZzSDPw/edit?gid=0#gid=0" target="_blank" class="gsheet-link">➔ 線上 Google 試算表</a>
+            </div>
+        </div>
+    </header>
+
+    <div class="main-container">
+        <div class="sidebar">
+            <h3>操作面板</h3>
+            <label class="btn">
+                📁 載入圖片/相簿
+                <input type="file" id="imageLoader" accept="image/*" style="display:none;">
+            </label>
+            <hr>
+            <div>
+                <label>項目名稱：</label>
+                <input type="text" id="areaName" value="未命名區域" style="width:90%; padding:5px;">
+            </div>
+            <div>
+                <label>比例尺設定 (1px = 幾單位)：</label>
+                <input type="number" id="scale" value="1" step="0.1" style="width:90%; padding:5px;">
+            </div>
+            <button class="btn" style="background:#e74c3c;" onclick="clearPoints()">🔄 重設畫筆</button>
+            <button class="btn" style="background:#2ecc71;" onclick="calculateArea()">🧮 計算並儲存</button>
+            <div id="result" style="margin-top:15px; font-weight:bold; color:var(--primary-color);"></div>
+        </div>
+
+        <div class="workspace" id="workspace">
+            <p id="upload-hint">請先載入圖片以開始計算</p>
+            <canvas id="canvas" style="display:none;"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        const imageLoader = document.getElementById('imageLoader');
+        const historyList = document.getElementById('history-list');
+        
+        let img = new Image();
+        let points = []; // 儲存點擊的座標 [{x, y}, ...]
+
+        // 1. 圖片載入處理
+        imageLoader.addEventListener('change', handleImage, false);
+
+        function handleImage(e) {
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                img.onload = function() {
+                    document.getElementById('upload-hint').style.display = 'none';
+                    canvas.style.display = 'block';
+                    canvas.width = img.width;
+                    canvas.height = img.height;
+                    redraw();
+                    points = []; // 切換圖片時清空點
+                }
+                img.src = event.target.result;
+            }
+            reader.readAsDataURL(e.target.files[0]);
+        }
+
+        // 2. Canvas 繪製與點擊事件
+        canvas.addEventListener('click', function(e) {
+            if (!img.src) return;
+            
+            // 取得 Canvas 上的精確座標
+            const rect = canvas.getBoundingClientRect();
+            const scaleX = canvas.width / rect.width;
+            const scaleY = canvas.height / rect.height;
+            
+            const x = (e.clientX - rect.left) * scaleX;
+            const y = (e.clientY - rect.top) * scaleY;
+
+            points.push({x, y});
+            redraw();
+        });
+
+        function redraw() {
+            // 清空並重繪背景圖
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(img, 0, 0);
+
+            if (points.length === 0) return;
+
+            // 繪製連線
+            ctx.beginPath();
+            ctx.moveTo(points[0].x, points[0].y);
+            for (let i = 1; i < points.length; i++) {
+                ctx.lineTo(points[i].x, points[i].y);
+            }
+            
+            // 畫筆線條樣式
+            ctx.strokeStyle = '#e74c3c';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            // 繪製頂點
+            points.forEach(p => {
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
+                ctx.fillStyle = '#f1c40f';
+                ctx.fill();
+                ctx.stroke();
+            });
+        }
+
+        function clearPoints() {
+            points = [];
+            redraw();
+            document.getElementById('result').innerText = '';
+        }
+
+        // 3. 核心演算法：鞋帶公式計算面積
+        function calculateArea() {
+            if (points.length < 3) {
+                alert('請至少點選 3 個點來圍成一個不規則區域！');
+                return;
+            }
+
+            // 閉合圖形
+            ctx.lineTo(points[0].x, points[0].y);
+            ctx.fillStyle = 'rgba(231, 76, 60, 0.3)'; // 填滿半透明紅色
+            ctx.fill();
+            ctx.stroke();
+
+            // 鞋帶公式計算
+            let numPoints = points.length;
+            let area = 0;
+            let j = numPoints - 1;
+
+            for (let i = 0; i < numPoints; i++) {
+                area += (points[j].x + points[i].x) * (points[j].y - points[i].y);
+                j = i;
+            }
+            
+            let pixelArea = Math.abs(area / 2);
+            
+            // 轉換為實際比例面積
+            const scale = parseFloat(document.getElementById('scale').value) || 1;
+            let finalArea = pixelArea * Math.pow(scale, 2);
+
+            const areaName = document.getElementById('areaName').value || '未命名區域';
+            document.getElementById('result').innerText = `計算結果：${finalArea.toFixed(2)} 平方單位`;
+
+            saveToLocalStorage(areaName, finalArea.toFixed(2));
+        }
+
+        // 4. 記事本紀錄管理 (LocalStorage)
+        function saveToLocalStorage(name, area) {
+            let records = JSON.parse(localStorage.getItem('areaRecords')) || [];
+            records.push({ name, area, date: new Date().toLocaleTimeString() });
+            localStorage.setItem('areaRecords', JSON.stringify(records));
+            loadRecords();
+        }
+
+        function loadRecords() {
+            let records = JSON.parse(localStorage.getItem('areaRecords')) || [];
+            if (records.length === 0) {
+                historyList.innerHTML = '暫無紀錄';
+                return;
+            }
+            historyList.innerHTML = records.map(r => `
+                <div class="history-item">
+                    <strong>[${r.date}] ${r.name}</strong><br>
+                    面積: ${r.area} 平方單位
+                </div>
+            `).join('');
+        }
+
+        function toggleNotepad() {
+            const notepad = document.getElementById('notepad');
+            notepad.style.display = notepad.style.display === 'block' ? 'none' : 'block';
+        }
+
+        // 初始載入紀錄
+        loadRecords();
+    </script>
+</body>
+</html>
